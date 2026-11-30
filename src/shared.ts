@@ -55,10 +55,26 @@ export function errorResponse(label: string, error: unknown) {
 }
 
 /** HTML 태그·엔티티 제거. 도메인 비종속 공유 유틸. */
+/**
+ * 숫자 문자참조(&#13; · &#x0A; 등)를 실제 문자로 푼다. fast-xml-parser 는 이를 풀지 않으며,
+ * 법제처 별표내용은 줄바꿈을 &#13;&#10; 로 보낸다 — 지우면 표가 한 줄로 붙는다.
+ * 줄바꿈·탭 외 제어문자는 버린다.
+ */
+function decodeNumericEntity(_: string, hex: string | undefined, dec: string | undefined): string {
+  const code = hex !== undefined ? parseInt(hex, 16) : Number(dec);
+  if (!Number.isFinite(code) || code > 0x10ffff) return "";
+  if (code === 10 || code === 13 || code === 9) return String.fromCharCode(code);
+  if (code < 32 || code === 127) return "";
+  return String.fromCodePoint(code);
+}
+
 export function stripHtmlTags(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, "")
+    // &amp; 를 풀기 전에 처리 — "&amp;#13;" 이 문자참조로 둔갑하지 않게
+    .replace(/&#(?:[xX]([0-9a-fA-F]+)|(\d+));/g, decodeNumericEntity)
+    .replace(/\r\n?/g, "\n")
     .replace(/&nbsp;/g, " ")
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&")
@@ -66,7 +82,6 @@ export function stripHtmlTags(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&middot;/g, "·")
     .replace(/&hellip;/g, "…")
-    .replace(/&#\d+;/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

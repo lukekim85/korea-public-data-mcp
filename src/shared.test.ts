@@ -95,4 +95,26 @@ describe("stripHtmlTags", () => {
   it("plain텍스트_변경없이유지", () => {
     expect(stripHtmlTags("그냥 텍스트")).toBe("그냥 텍스트");
   });
+
+  // 법제처 별표내용은 줄바꿈을 &#13;&#10; 로 보내고 fast-xml-parser 는 숫자 참조를 풀지 않는다.
+  // 지우면 표가 한 줄로 이어 붙는다(2026-12-01 행정규칙 별표 실측)
+  it("숫자문자참조_CRLF_줄바꿈으로복원", () => {
+    expect(stripHtmlTags("┌─┐&#13;&#10;│가│&#13;&#10;└─┘")).toBe("┌─┐\n│가│\n└─┘");
+  });
+
+  it("16진수문자참조_디코딩", () => {
+    expect(stripHtmlTags("a&#xD;&#xA;b&#x00B7;c")).toBe("a\nb·c");
+  });
+
+  it("숫자문자참조_일반문자_디코딩", () => {
+    expect(stripHtmlTags("&#44032;&#183;&#9472;")).toBe("가·─");
+  });
+
+  it("숫자문자참조_제어문자_제거", () => {
+    expect(stripHtmlTags("a&#0;b&#7;c")).toBe("abc");
+  });
+
+  it("CRLF원문_LF로정규화", () => {
+    expect(stripHtmlTags("a\r\nb\rc")).toBe("a\nb\nc");
+  });
 });
