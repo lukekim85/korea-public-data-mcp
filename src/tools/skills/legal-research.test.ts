@@ -149,6 +149,23 @@ describe("legal_research 스킬", () => {
     expect(getAdminRuleAttachedForm).toHaveBeenCalledWith(MOCK_OC, 2200000106255, "2", "00", "별표");
   });
 
+  it("get_admin_rule_attached_form_debug_raw_원문표시", async () => {
+    vi.mocked(getAdminRuleAttachedForm).mockResolvedValue({
+      formNumber: "0001", branch: "00", kind: "별표", title: "t", content: "본문",
+      fileLink: "", pdfLink: "", source: "xml", raw: "a\r\nb<![CDATA[c]]>",
+    });
+    const result = await handler({ action: "get_admin_rule_attached_form", admrul_id: 1, form_number: "1", debug_raw: true } as any);
+    expect(result.content[0].text).toContain(JSON.stringify("a\r\nb<![CDATA[c]]>"));
+  });
+
+  it("get_attached_form_debug_raw_원문표시", async () => {
+    vi.mocked(getAttachedForm).mockResolvedValue({
+      formNumber: "0001", branch: "00", title: "t", content: "본문", fileLink: "", raw: "x&#13;y",
+    });
+    const result = await handler({ action: "get_attached_form", law_id: 1, form_number: "1", debug_raw: true } as any);
+    expect(result.content[0].text).toContain(JSON.stringify("x&#13;y"));
+  });
+
   it("get_admin_rule_attached_form_PDF추출_출처표시", async () => {
     vi.mocked(getAdminRuleAttachedForm).mockResolvedValue({
       formNumber: "0001", branch: "00", kind: "별표", title: "t", content: "pdf 본문",

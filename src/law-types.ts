@@ -194,6 +194,7 @@ export interface AdminRuleAttachedForm extends AdminRuleAnnexSummary {
   fileLink: string;
   pdfLink: string;
   source: "xml" | "pdf" | "none";
+  raw?: string; // 별표내용 원문 앞부분(진단용)
 }
 
 // --- 자치법규 (ordin) ---

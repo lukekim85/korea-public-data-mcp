@@ -368,6 +368,32 @@ describe("getAttachedForm", () => {
     expect(f?.content).toBe("신청서 본문");
   });
 
+  // 별표내용은 파서가 건드리지 않게 원문으로 받아 직접 정규화한다(CDATA 조각·<br> 이 줄 경계).
+  // 2026-12-01: 문자참조 디코딩만으로는 라이브 응답이 여전히 한 줄이었다.
+  const one = (content: string) =>
+    "<법령><별표><별표단위><별표번호>0001</별표번호><별표가지번호>00</별표가지번호><별표구분>별표</별표구분>" +
+    `<별표제목>t</별표제목><별표내용>${content}</별표내용></별표단위></별표></법령>`;
+
+  it("getAttachedForm_CDATA조각경계_줄바꿈", async () => {
+    mockFetchXml(one("<![CDATA[┌──┐]]><![CDATA[│가│]]><![CDATA[└──┘]]>"));
+    expect((await getAttachedForm(OC, 1, "1"))?.content).toBe("┌──┐\n│가│\n└──┘");
+  });
+
+  it("getAttachedForm_br태그_줄바꿈", async () => {
+    mockFetchXml(one("첫줄<br/>둘째줄<BR>셋째줄"));
+    expect((await getAttachedForm(OC, 1, "1"))?.content).toBe("첫줄\n둘째줄\n셋째줄");
+  });
+
+  it("getAttachedForm_CDATA안실제개행_보존", async () => {
+    mockFetchXml(one("<![CDATA[a\nb   \nc]]>"));
+    expect((await getAttachedForm(OC, 1, "1"))?.content).toBe("a\nb   \nc");
+  });
+
+  it("getAttachedForm_원문앞부분_raw로제공", async () => {
+    mockFetchXml(one("<![CDATA[x]]><![CDATA[y]]>"));
+    expect((await getAttachedForm(OC, 1, "1"))?.raw).toBe("<![CDATA[x]]><![CDATA[y]]>");
+  });
+
   it("getAttachedForm_없는번호_null", async () => {
     mockFetchXml(xml);
     expect(await getAttachedForm(OC, 287729, "9")).toBeNull();
@@ -989,6 +1015,13 @@ describe("getAdminRuleAttachedForm", () => {
       unit("0002", "03", "별표", "가지 별표", "가지 본문"),
     ));
     expect((await getAdminRuleAttachedForm(OC, 1, "0002", "3"))?.title).toBe("가지 별표");
+  });
+
+  it("getAdminRuleAttachedForm_CDATA조각경계_줄바꿈", async () => {
+    mockFetchXml(xml(unit("0001", "00", "별표", "t", "<![CDATA[줄1   ]]><![CDATA[줄2]]>")));
+    const f = await getAdminRuleAttachedForm(OC, 1, "1");
+    expect(f?.content).toBe("줄1   \n줄2");
+    expect(f?.raw).toBe("<![CDATA[줄1   ]]><![CDATA[줄2]]>");
   });
 
   it("getAdminRuleAttachedForm_없는번호_null", async () => {

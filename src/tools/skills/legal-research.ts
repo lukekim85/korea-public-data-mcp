@@ -65,7 +65,13 @@ type LegalParams = {
   subclause?: string;
   article_start?: number;
   article_end?: number;
+  debug_raw?: boolean;
 };
+
+/** debug_raw: 별표내용 원문 앞부분을 JSON 문자열로 — 줄바꿈·CDATA 형상 진단용 */
+function rawSuffix(p: LegalParams, raw: string | undefined): string {
+  return p.debug_raw ? `\n\n### 원문(진단용, 앞부분)\n\n${JSON.stringify(raw ?? "")}` : "";
+}
 
 function handleSearchLaws(oc: string) {
   return async (p: LegalParams): Promise<SkillResult> => {
@@ -538,7 +544,7 @@ function handleGetAttachedForm(oc: string) {
         return { content: [{ type: "text", text: `법령 ${p.law_id} 에 ${kind} ${formNumber} 가 없습니다.` }] };
       }
       const text = `## ${kind} ${f.formNumber}-${f.branch}\n\n제목: ${f.title}\n파일: ${f.fileLink}\n\n${f.content}`;
-      return { content: [{ type: "text", text: truncate(text) }] };
+      return { content: [{ type: "text", text: truncate(text) + rawSuffix(p, f.raw) }] };
     } catch (error) {
       return errorResponse("별표 본문 조회", error);
     }
@@ -569,7 +575,7 @@ function handleGetAdminRuleAttachedForm(oc: string) {
       if (f.source === "pdf") head.push("", "※ 법제처 API 에 본문이 없어 PDF 에서 텍스트를 추출했습니다. 표 칸 정렬이 흐트러졌을 수 있으니 숫자는 PDF 원문으로 확인하세요.");
       if (f.source === "none") head.push("", "※ 본문을 가져오지 못했습니다. 위 링크에서 파일을 받아 확인하세요.");
       const text = f.content ? `${head.join("\n")}\n\n${f.content}` : head.join("\n");
-      return { content: [{ type: "text", text: truncate(text) }] };
+      return { content: [{ type: "text", text: truncate(text) + rawSuffix(p, f.raw) }] };
     } catch (error) {
       return errorResponse("행정규칙 별표 조회", error);
     }
@@ -763,6 +769,7 @@ export function registerLegalResearch(
       term_id: z.string().optional().describe("법령용어 ID (get_legal_term_detail에서 사용)"),
       form_type: z.enum(["all", "table", "form", "annex", "other", "unclassified"]).optional()
         .describe("별표서식 종류 (search_attached_forms에서 사용 · get_attached_form·get_admin_rule_attached_form에서는 table=별표(기본)·form=서식·annex=별지)"),
+      debug_raw: z.boolean().optional().describe("true 면 별표 원문 앞부분을 함께 표시 (get_attached_form·get_admin_rule_attached_form 진단용)"),
       article: z.string().optional().describe("조번호 6자리 (get_law_article_sub에서 사용, 예: '000100'은 제1조, '027600'은 제276조)"),
       paragraph: z.string().optional().describe("항번호 6자리 (get_law_article_sub에서 사용)"),
       clause: z.string().optional().describe("호번호 6자리 (get_law_article_sub에서 사용)"),

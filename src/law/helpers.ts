@@ -18,6 +18,9 @@ const xmlParser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   textNodeName: "#text",
+  // 별표내용은 원문 그대로 받는다 — 파서는 연속 CDATA 조각·<br/> 을 구분자 없이 이어 붙여
+  // 표가 한 줄로 붙는다(2026-12-01 라이브 확인). 정규화는 normalizeAnnexContent 가 맡는다
+  stopNodes: ["*.별표내용"],
   isArray: (name) => {
     // 목록 응답에서 단일 결과일 때 배열로 강제
     const arrayTags = [
@@ -42,6 +45,18 @@ export function str(v: unknown): string {
     return String((v as Record<string, unknown>)["#text"]).trim();
   }
   return String(v).trim();
+}
+
+/**
+ * 별표내용 원문(stopNodes 로 받은 내부 XML)을 읽을 수 있는 텍스트로 바꾼다.
+ * CDATA 조각 경계와 <br> 를 줄바꿈으로 보고, 나머지 태그·문자참조는 stripHtmlTags 가 처리한다.
+ */
+export function normalizeAnnexContent(raw: string): string {
+  const withBreaks = raw
+    .replace(/\]\]>\s*<!\[CDATA\[/g, "\n")
+    .replace(/<!\[CDATA\[|\]\]>/g, "")
+    .replace(/<br\s*\/?>/gi, "\n");
+  return stripHtmlTags(withBreaks).replace(/\n{3,}/g, "\n\n");
 }
 
 export function num(v: unknown): number {

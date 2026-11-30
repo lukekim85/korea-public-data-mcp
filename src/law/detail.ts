@@ -21,6 +21,7 @@ import {
   num,
   ensureArray,
   stripHtmlTags,
+  normalizeAnnexContent,
 } from "./helpers.js";
 
 // =========================================================
@@ -166,7 +167,8 @@ export async function getAdminRuleAttachedForm(
 
   const fileLink = absoluteLawLink(str(hit["별표서식파일링크"]));
   const pdfLink = absoluteLawLink(str(hit["별표서식PDF파일링크"]));
-  let content = stripHtmlTags(str(hit["별표내용"]));
+  const rawContent = str(hit["별표내용"]);
+  let content = normalizeAnnexContent(rawContent);
   let source: AdminRuleAttachedForm["source"] = content ? "xml" : "none";
   if (!content && pdfLink) {
     content = await extractPdfText(pdfLink);
@@ -181,6 +183,7 @@ export async function getAdminRuleAttachedForm(
     fileLink,
     pdfLink,
     source,
+    raw: rawContent.slice(0, RAW_PREVIEW),
   };
 }
 
@@ -448,7 +451,10 @@ interface AttachedFormDetail {
   title: string;
   content: string;
   fileLink: string;
+  raw?: string; // 별표내용 원문 앞부분(진단용)
 }
+
+const RAW_PREVIEW = 600;
 
 /**
  * 법령 MST 의 별표단위에서 종류(별표·서식·별지)·별표번호·가지번호가 맞는 항목의 본문을 돌려준다. 없으면 null.
@@ -481,7 +487,8 @@ export async function getAttachedForm(
     formNumber: want,
     branch: wantBranch,
     title: str(hit["별표제목"]),
-    content: stripHtmlTags(str(hit["별표내용"])),
+    content: normalizeAnnexContent(str(hit["별표내용"])),
     fileLink: str(hit["별표서식파일링크"]),
+    raw: str(hit["별표내용"]).slice(0, RAW_PREVIEW),
   };
 }

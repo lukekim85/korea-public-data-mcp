@@ -29,6 +29,7 @@ summary: 법제처·미국 판례 표시 결함 5건 수정(00d6f38) — 자치�
 
 ## Watch Out
 
+- 별표 줄바꿈: 문자참조 디코딩(d868c67)만으론 라이브 응답이 여전히 한 줄 → `별표내용`을 stopNodes 로 원문 수신해 CDATA 조각 경계·<br> 를 줄바꿈으로(`normalizeAnnexContent`). 라이브 형상 미확인 — `debug_raw: true` 로 원문 앞 600자 확인할 것
 - 행정규칙 별표: 첫 라이브 호출(예: 과징금 부과기준 고시 2100000284968 별표 1)에서 source 가 xml 인지 pdf 인지 확인할 것. 둘 다 아니면 응답 형상이 가정과 다른 것 — 라이브 curl 로 확인 후 `adminRuleAnnexUnits` 수정
 - 자치법규 조문번호는 XML 파서가 앞 0을 지우므로 `padStart(6)` 뒤에 나눈다. 운영 표본 자치법규 30건(가지조문 160·장 제목 98·이상값 0)과 공정위 상세 4건(`[object Object]` 없음)으로 확인했다
 - OpenLegalData 검색 결과엔 사건번호·ECLI 가 없다 — 상세(`get_de_case_detail`)에서만 나온다
