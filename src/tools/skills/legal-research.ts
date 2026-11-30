@@ -3,7 +3,8 @@
  * 기존 도구: search_laws, get_law_detail, search_admin_rules, get_admin_rule_detail,
  *   search_ordinances, get_ordinance_detail, search_treaties, get_treaty_detail,
  *   search_legal_terms, get_legal_term_detail, search_english_laws, get_english_law_detail,
- *   search_attached_forms, search_law_abbreviations, get_law_article_sub,
+ *   search_attached_forms, get_attached_form, get_admin_rule_attached_form,
+ *   search_law_abbreviations, get_law_article_sub,
  *   search_ai_legal_terms, search_linked_ordinances
  */
 
@@ -16,7 +17,7 @@ import {
   searchTreaties, getTreatyDetail,
   searchLegalTerms, getLegalTermDetail,
   searchEnglishLaws, getEnglishLawDetail,
-  searchAttachedForms, getAttachedForm, searchLawAbbreviations,
+  searchAttachedForms, getAttachedForm, getAdminRuleAttachedForm, searchLawAbbreviations,
   getLawArticleSub, searchAILegalTerms, searchLinkedOrdinances,
 } from "../../law-api.js";
 import { errorResponse, truncate } from "../../shared.js";
@@ -37,6 +38,7 @@ const ACTIONS = [
   "get_english_law_detail",
   "search_attached_forms",
   "get_attached_form",
+  "get_admin_rule_attached_form",
   "search_law_abbreviations",
   "get_law_article_sub",
   "search_ai_legal_terms",
@@ -193,6 +195,18 @@ function handleGetAdminRuleDetail(oc: string) {
         `- **소관부처**: ${d.departmentName}`,
         `- **제개정구분**: ${d.amendmentType}`,
       ];
+
+      // 별표 목록을 본문보다 먼저 — 본문이 길어 잘려도 별표 호출법은 남는다
+      if (d.annexes && d.annexes.length > 0) {
+        parts.push("", "### 별표·서식", "");
+        for (const a of d.annexes) {
+          const type = ATTACHED_FORM_TYPE[a.kind] ?? "table";
+          parts.push(
+            `- [${a.kind} ${Number(a.formNumber)}${Number(a.branch) ? `의${Number(a.branch)}` : ""}] ${a.title}` +
+            ` → get_admin_rule_attached_form admrul_id=${d.id} form_number=${Number(a.formNumber)} form_branch=${a.branch} form_type=${type}`,
+          );
+        }
+      }
 
       if (d.content) parts.push("", "### 내용", "", truncate(d.content));
 
@@ -531,6 +545,37 @@ function handleGetAttachedForm(oc: string) {
   };
 }
 
+function handleGetAdminRuleAttachedForm(oc: string) {
+  return async (p: LegalParams): Promise<SkillResult> => {
+    if (p.admrul_id === undefined) {
+      return { content: [{ type: "text", text: "get_admin_rule_attached_form 에는 admrul_id 가 필요합니다" }], isError: true };
+    }
+    if (!p.form_number) {
+      return { content: [{ type: "text", text: "get_admin_rule_attached_form 에는 form_number 가 필요합니다" }], isError: true };
+    }
+    const kind = ATTACHED_FORM_KIND[p.form_type ?? ""] ?? "별표";
+    try {
+      const f = await getAdminRuleAttachedForm(oc, p.admrul_id, p.form_number, p.form_branch ?? "00", kind);
+      if (!f) {
+        return { content: [{ type: "text", text: `행정규칙 ${p.admrul_id} 에 ${kind} ${p.form_number} 가 없습니다. get_admin_rule_detail 로 별표 목록을 확인하세요.` }] };
+      }
+      const head = [
+        `## ${f.kind} ${Number(f.formNumber)}${Number(f.branch) ? `의${Number(f.branch)}` : ""}`,
+        "",
+        `제목: ${f.title}`,
+        f.pdfLink ? `PDF: ${f.pdfLink}` : "",
+        f.fileLink ? `원본파일: ${f.fileLink}` : "",
+      ].filter(Boolean);
+      if (f.source === "pdf") head.push("", "※ 법제처 API 에 본문이 없어 PDF 에서 텍스트를 추출했습니다. 표 칸 정렬이 흐트러졌을 수 있으니 숫자는 PDF 원문으로 확인하세요.");
+      if (f.source === "none") head.push("", "※ 본문을 가져오지 못했습니다. 위 링크에서 파일을 받아 확인하세요.");
+      const text = f.content ? `${head.join("\n")}\n\n${f.content}` : head.join("\n");
+      return { content: [{ type: "text", text: truncate(text) }] };
+    } catch (error) {
+      return errorResponse("행정규칙 별표 조회", error);
+    }
+  };
+}
+
 function handleSearchLawAbbreviations(oc: string) {
   return async (p: LegalParams): Promise<SkillResult> => {
     try {
@@ -682,6 +727,7 @@ export function createLegalResearchHandler(lawApiOc: string) {
     get_english_law_detail: handleGetEnglishLawDetail(lawApiOc),
     search_attached_forms: handleSearchAttachedForms(lawApiOc),
     get_attached_form: handleGetAttachedForm(lawApiOc),
+    get_admin_rule_attached_form: handleGetAdminRuleAttachedForm(lawApiOc),
     search_law_abbreviations: handleSearchLawAbbreviations(lawApiOc),
     get_law_article_sub: handleGetLawArticleSub(lawApiOc),
     search_ai_legal_terms: handleSearchAILegalTerms(lawApiOc),
@@ -701,7 +747,7 @@ export function registerLegalResearch(
     description: "Legal Research — search and retrieve Korean statutes, enforcement decrees, administrative rules, municipal ordinances, treaties, legal terms, English translations, and annexes. / 법령 리서치 — 법률·시행령·행정규칙·자치법규·조약·법령용어·영문법령·별표서식 등을 검색/조회하는 통합 도구",
     inputSchema: {
       action: z.enum(ACTIONS).describe(
-        "search_laws=법령검색 | get_law_detail=법령상세(law_id) | search_admin_rules=행정규칙검색 | get_admin_rule_detail=행정규칙상세(admrul_id) | search_ordinances=자치법규검색 | get_ordinance_detail=자치법규상세(ordin_id) | search_treaties=조약검색 | get_treaty_detail=조약상세(treaty_id) | search_legal_terms=법령용어검색 | get_legal_term_detail=법령용어상세(term_id) | search_english_laws=영문법령검색 | get_english_law_detail=영문법령상세(law_id) | search_attached_forms=별표서식검색 | search_law_abbreviations=법령약칭검색 | get_law_article_sub=조항호목조회(law_id+article) | search_ai_legal_terms=지식베이스법령용어검색 | search_linked_ordinances=연계조례검색",
+        "search_laws=법령검색 | get_law_detail=법령상세(law_id) | search_admin_rules=행정규칙검색 | get_admin_rule_detail=행정규칙상세(admrul_id) | search_ordinances=자치법규검색 | get_ordinance_detail=자치법규상세(ordin_id) | search_treaties=조약검색 | get_treaty_detail=조약상세(treaty_id) | search_legal_terms=법령용어검색 | get_legal_term_detail=법령용어상세(term_id) | search_english_laws=영문법령검색 | get_english_law_detail=영문법령상세(law_id) | search_attached_forms=별표서식검색 | get_attached_form=법령별표본문(law_id+form_number) | get_admin_rule_attached_form=행정규칙별표본문(admrul_id+form_number) | search_law_abbreviations=법령약칭검색 | get_law_article_sub=조항호목조회(law_id+article) | search_ai_legal_terms=지식베이스법령용어검색 | search_linked_ordinances=연계조례검색",
       ),
       query: z.string().optional().describe("검색어 (대부분의 search_* action에서 사용)"),
       page: z.number().optional().describe("페이지 번호 (검색 action에서 사용)"),
@@ -709,14 +755,14 @@ export function registerLegalResearch(
       search_type: z.enum(["law_name", "full_text", "ordinance_name", "case_name"]).optional()
         .describe("검색 범위 (search_laws, search_ordinances에서 사용)"),
       law_id: z.number().optional().describe("법령/영문법령 일련번호 (get_law_detail, get_english_law_detail, get_law_article_sub, get_attached_form에서 사용)"),
-      form_number: z.string().optional().describe("별표번호 (get_attached_form에서 사용, 예: '0001' 또는 '1')"),
-      form_branch: z.string().optional().describe("별표가지번호 (get_attached_form에서 사용, 기본 '00')"),
-      admrul_id: z.number().optional().describe("행정규칙 일련번호 (get_admin_rule_detail에서 사용)"),
+      form_number: z.string().optional().describe("별표번호 (get_attached_form·get_admin_rule_attached_form에서 사용, 예: '0001' 또는 '1')"),
+      form_branch: z.string().optional().describe("별표가지번호 (get_attached_form·get_admin_rule_attached_form에서 사용, 기본 '00')"),
+      admrul_id: z.number().optional().describe("행정규칙 일련번호 (get_admin_rule_detail·get_admin_rule_attached_form에서 사용)"),
       ordin_id: z.number().optional().describe("자치법규 일련번호 (get_ordinance_detail에서 사용)"),
       treaty_id: z.number().optional().describe("조약 일련번호 (get_treaty_detail에서 사용)"),
       term_id: z.string().optional().describe("법령용어 ID (get_legal_term_detail에서 사용)"),
       form_type: z.enum(["all", "table", "form", "annex", "other", "unclassified"]).optional()
-        .describe("별표서식 종류 (search_attached_forms에서 사용 · get_attached_form에서는 table=별표(기본)·form=서식·annex=별지)"),
+        .describe("별표서식 종류 (search_attached_forms에서 사용 · get_attached_form·get_admin_rule_attached_form에서는 table=별표(기본)·form=서식·annex=별지)"),
       article: z.string().optional().describe("조번호 6자리 (get_law_article_sub에서 사용, 예: '000100'은 제1조, '027600'은 제276조)"),
       paragraph: z.string().optional().describe("항번호 6자리 (get_law_article_sub에서 사용)"),
       clause: z.string().optional().describe("호번호 6자리 (get_law_article_sub에서 사용)"),

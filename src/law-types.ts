@@ -177,6 +177,23 @@ export interface AdminRuleDetail {
   departmentName: string;
   amendmentType: string;
   content: string; // 조문내용
+  annexes?: AdminRuleAnnexSummary[]; // 별표·서식 목록 (본문은 getAdminRuleAttachedForm)
+}
+
+/** 행정규칙 본문의 별표단위 요약 — 번호는 0 을 채운 4자리·2자리 */
+export interface AdminRuleAnnexSummary {
+  formNumber: string;
+  branch: string;
+  kind: string; // 별표·서식·별지
+  title: string;
+}
+
+/** 행정규칙 별표 본문. source: xml=API 별표내용, pdf=PDF 텍스트 추출, none=본문 없음(링크만) */
+export interface AdminRuleAttachedForm extends AdminRuleAnnexSummary {
+  content: string;
+  fileLink: string;
+  pdfLink: string;
+  source: "xml" | "pdf" | "none";
 }
 
 // --- 자치법규 (ordin) ---

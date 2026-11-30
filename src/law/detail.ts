@@ -5,6 +5,7 @@
 import type {
   LawDetail,
   AdminRuleDetail,
+  AdminRuleAttachedForm,
   OrdinanceDetail,
   TreatyDetail,
   LegalTermDetail,
@@ -80,6 +81,12 @@ export async function getAdminRuleDetail(
 
   // 조문내용은 반복 태그(여러 조). 단일/배열 모두 처리하여 줄바꿈으로 합친다.
   const articleNodes = ensureArray(root["조문내용"] as unknown);
+  const annexes = adminRuleAnnexUnits(root).map((u) => ({
+    formNumber: str(u["별표번호"]).padStart(4, "0"),
+    branch: str(u["별표가지번호"]).padStart(2, "0"),
+    kind: str(u["별표구분"]),
+    title: str(u["별표제목"]),
+  }));
   const content = articleNodes
     .map((node) => stripHtmlTags(str(node)))
     .filter(Boolean)
@@ -94,6 +101,86 @@ export async function getAdminRuleDetail(
     departmentName: str(basic.소관부처명),
     amendmentType: str(basic.제개정구분명),
     content,
+    annexes,
+  };
+}
+
+/**
+ * 행정규칙 본문의 별표단위 배열. 법령처럼 <별표><별표단위/></별표> 로 오는 형상을 기본으로 하되,
+ * 래퍼 없이 <별표> 가 곧 단위로 오는 경우도 받는다(라이브 응답 형상 미확인 — 둘 다 처리).
+ */
+function adminRuleAnnexUnits(root: Record<string, unknown>): Record<string, unknown>[] {
+  const annex = root["별표"] as Record<string, unknown> | Record<string, unknown>[] | undefined;
+  if (!annex) return [];
+  if (!Array.isArray(annex) && annex["별표단위"]) {
+    return ensureArray(annex["별표단위"] as Record<string, unknown>[]);
+  }
+  return ensureArray(annex).filter((u) => typeof u === "object" && u !== null && "별표번호" in u);
+}
+
+const LAW_GO_KR = "https://www.law.go.kr";
+
+/** 법제처 파일 링크는 /LSW/flDownload.do?... 처럼 경로만 온다 — 절대 URL 로 바꾼다 */
+function absoluteLawLink(link: string): string {
+  if (!link) return "";
+  return link.startsWith("http") ? link : `${LAW_GO_KR}${link.startsWith("/") ? "" : "/"}${link}`;
+}
+
+/** 별표 PDF 를 받아 텍스트를 뽑는다. 실패하면 "" — 호출부는 링크 안내로 대체한다 */
+async function extractPdfText(url: string): Promise<string> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (!res.ok) return "";
+    const data = new Uint8Array(await res.arrayBuffer());
+    // pdfjs 는 무거우니 필요할 때만 불러온다
+    const { extractText } = await import("unpdf");
+    const { text } = await extractText(data, { mergePages: true });
+    return text.trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 행정규칙(고시·훈령·세칙) 본문의 별표단위에서 종류·번호·가지번호가 맞는 별표를 돌려준다. 없으면 null.
+ * 별표내용이 비어 있으면 별표서식PDF파일링크의 PDF 에서 텍스트를 뽑는다(표 정렬은 일부 흐트러질 수 있음).
+ */
+export async function getAdminRuleAttachedForm(
+  oc: string,
+  admrulId: number,
+  formNumber: string,
+  branch = "00",
+  kind = "별표"
+): Promise<AdminRuleAttachedForm | null> {
+  const url = buildDetailUrl(oc, "admrul", "ID", admrulId);
+  const data = await fetchXml(url);
+  const root = data.AdmRulService as Record<string, unknown> | undefined;
+  if (!root) throw new Error("행정규칙을 찾을 수 없습니다");
+  const hit = adminRuleAnnexUnits(root).find(
+    (u) =>
+      Number(str(u["별표번호"])) === Number(formNumber) &&
+      Number(str(u["별표가지번호"]) || 0) === Number(branch) &&
+      (str(u["별표구분"]) || "별표") === kind
+  );
+  if (!hit) return null;
+
+  const fileLink = absoluteLawLink(str(hit["별표서식파일링크"]));
+  const pdfLink = absoluteLawLink(str(hit["별표서식PDF파일링크"]));
+  let content = stripHtmlTags(str(hit["별표내용"]));
+  let source: AdminRuleAttachedForm["source"] = content ? "xml" : "none";
+  if (!content && pdfLink) {
+    content = await extractPdfText(pdfLink);
+    if (content) source = "pdf";
+  }
+  return {
+    formNumber: formNumber.padStart(4, "0"),
+    branch: branch.padStart(2, "0"),
+    kind,
+    title: str(hit["별표제목"]),
+    content,
+    fileLink,
+    pdfLink,
+    source,
   };
 }
 

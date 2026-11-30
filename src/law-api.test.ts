@@ -31,6 +31,7 @@ import {
   getThreeWayCompDetail,
   searchAttachedForms,
   getAttachedForm,
+  getAdminRuleAttachedForm,
   searchLawAbbreviations,
   searchLawChangeHistory,
   getLawArticleSub,
@@ -39,6 +40,11 @@ import {
   searchAdminRuleOldNew,
   getAdminRuleOldNewDetail,
 } from "./law-api.js";
+
+// 행정규칙 별표 PDF 폴백 — pdfjs 를 실제로 돌리지 않고 추출 결과만 흉내 낸다
+vi.mock("unpdf", () => ({
+  extractText: vi.fn().mockResolvedValue({ totalPages: 1, text: "PDF에서 뽑은 별표 본문" }),
+}));
 
 const OC = "test_oc";
 
@@ -940,6 +946,98 @@ describe("getAdminRuleDetail", () => {
     `);
     const r = await getAdminRuleDetail(OC, 500002);
     expect(r.content).toBe("제1조 목적\n\n제2조 정의\n\n제3조 적용");
+  });
+});
+
+// =========================================================
+// 행정규칙 별표 (admrul 본문의 별표단위)
+// =========================================================
+
+describe("getAdminRuleAttachedForm", () => {
+  // 법제처 Open API 가이드(행정규칙 본문 조회): 별표번호·별표가지번호·별표구분·별표제목·
+  // 별표서식파일링크·별표서식PDF파일링크·별표내용. 법령과 같이 번호는 0 을 채워 온다.
+  const unit = (no: string, branch: string, kind: string, title: string, content: string) =>
+    `<별표단위><별표번호>${no}</별표번호><별표가지번호>${branch}</별표가지번호>` +
+    `<별표구분>${kind}</별표구분><별표제목>${title}</별표제목>` +
+    `<별표서식파일링크>/LSW/flDownload.do?flSeq=1${no}</별표서식파일링크>` +
+    `<별표서식PDF파일링크>/LSW/flDownload.do?flSeq=2${no}</별표서식PDF파일링크>` +
+    `<별표내용>${content}</별표내용></별표단위>`;
+  const xml = (units: string) =>
+    "<AdmRulService><행정규칙기본정보><행정규칙일련번호>2100000284968</행정규칙일련번호>" +
+    "<행정규칙명>과징금 부과기준</행정규칙명></행정규칙기본정보><조문내용>제1조</조문내용>" +
+    `<별표>${units}</별표></AdmRulService>`;
+
+  it("getAdminRuleAttachedForm_별표내용있음_본문반환", async () => {
+    mockFetchXml(xml(unit("0001", "00", "별표", "위반행위의 중대성 판단기준", "중대성 본문")));
+    const f = await getAdminRuleAttachedForm(OC, 2100000284968, "1");
+    expect(f?.title).toBe("위반행위의 중대성 판단기준");
+    expect(f?.content).toBe("중대성 본문");
+    expect(f?.formNumber).toBe("0001");
+    expect(f?.source).toBe("xml");
+    expect(f?.pdfLink).toBe("https://www.law.go.kr/LSW/flDownload.do?flSeq=20001");
+  });
+
+  it("getAdminRuleAttachedForm_가지번호와종류로구분", async () => {
+    mockFetchXml(xml(
+      unit("0002", "00", "별표", "제재양정기준", "양정 본문") +
+      unit("0002", "00", "서식", "신청서", "서식 본문") +
+      unit("0002", "03", "별표", "가지 별표", "가지 본문"),
+    ));
+    expect((await getAdminRuleAttachedForm(OC, 1, "2", "00", "서식"))?.content).toBe("서식 본문");
+    mockFetchXml(xml(
+      unit("0002", "00", "별표", "제재양정기준", "양정 본문") +
+      unit("0002", "03", "별표", "가지 별표", "가지 본문"),
+    ));
+    expect((await getAdminRuleAttachedForm(OC, 1, "0002", "3"))?.title).toBe("가지 별표");
+  });
+
+  it("getAdminRuleAttachedForm_없는번호_null", async () => {
+    mockFetchXml(xml(unit("0001", "00", "별표", "a", "b")));
+    expect(await getAdminRuleAttachedForm(OC, 1, "9")).toBeNull();
+  });
+
+  it("getAdminRuleAttachedForm_별표내용비면_PDF에서추출", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, text: () => Promise.resolve(xml(unit("0001", "00", "별표", "양정기준", ""))) })
+      .mockResolvedValueOnce({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+    vi.stubGlobal("fetch", fetchMock);
+    const f = await getAdminRuleAttachedForm(OC, 1, "1");
+    expect(f?.content).toBe("PDF에서 뽑은 별표 본문");
+    expect(f?.source).toBe("pdf");
+    expect(String(fetchMock.mock.calls[1][0])).toBe("https://www.law.go.kr/LSW/flDownload.do?flSeq=20001");
+  });
+
+  it("getAdminRuleAttachedForm_PDF실패_빈본문과링크반환", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, text: () => Promise.resolve(xml(unit("0001", "00", "별표", "양정기준", ""))) })
+      .mockResolvedValueOnce({ ok: false, status: 500 });
+    vi.stubGlobal("fetch", fetchMock);
+    const f = await getAdminRuleAttachedForm(OC, 1, "1");
+    expect(f?.content).toBe("");
+    expect(f?.source).toBe("none");
+    expect(f?.fileLink).toBe("https://www.law.go.kr/LSW/flDownload.do?flSeq=10001");
+  });
+});
+
+describe("getAdminRuleDetail_별표목록", () => {
+  it("getAdminRuleDetail_별표단위_목록으로파싱", async () => {
+    mockFetchXml(
+      "<AdmRulService><행정규칙기본정보><행정규칙일련번호>1</행정규칙일련번호></행정규칙기본정보>" +
+      "<조문내용>제1조</조문내용><별표>" +
+      "<별표단위><별표번호>0001</별표번호><별표가지번호>00</별표가지번호><별표구분>별표</별표구분><별표제목>중대성 판단기준</별표제목></별표단위>" +
+      "<별표단위><별표번호>0002</별표번호><별표가지번호>03</별표가지번호><별표구분>별표</별표구분><별표제목>가중 판단기준</별표제목></별표단위>" +
+      "</별표></AdmRulService>",
+    );
+    const r = await getAdminRuleDetail(OC, 1);
+    expect(r.annexes).toEqual([
+      { formNumber: "0001", branch: "00", kind: "별표", title: "중대성 판단기준" },
+      { formNumber: "0002", branch: "03", kind: "별표", title: "가중 판단기준" },
+    ]);
+  });
+
+  it("getAdminRuleDetail_별표없음_빈배열", async () => {
+    mockFetchXml("<AdmRulService><행정규칙기본정보><행정규칙일련번호>1</행정규칙일련번호></행정규칙기본정보></AdmRulService>");
+    expect((await getAdminRuleDetail(OC, 1)).annexes).toEqual([]);
   });
 });
 

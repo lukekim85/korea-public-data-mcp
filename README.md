@@ -418,6 +418,7 @@
 - **get_three_way_comp_detail**: `comparison_type` (citation/delegation)
 - **search_attached_forms**: `form_type` (all/table/form/annex/other/unclassified)
 - **get_attached_form**: `law_id`(법령 일련번호) + `form_number`(별표번호, 예 `0001`) + `form_branch`(가지번호, 기본 `00`) — 별표 본문(별표내용) 조회
+- **get_admin_rule_attached_form**: `admrul_id`(행정규칙 일련번호) + `form_number` + `form_branch`(기본 `00`) + `form_type`(table=별표·form=서식·annex=별지) — 고시·훈령·세칙의 별표 본문. API 별표내용이 비면 별표 PDF 에서 텍스트 추출(`unpdf`), 그것도 실패하면 파일 링크 안내. 별표 목록·호출 인자는 `get_admin_rule_detail` 결과에 표시
 - **search_law_change_history**: `date` (YYYYMMDD, 필수)
 - **get_law_article_sub**: `law_id`, `article` (필수), `paragraph`, `clause`, `subclause` (선택)
 

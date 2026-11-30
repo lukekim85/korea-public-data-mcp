@@ -15,6 +15,7 @@ vi.mock("../../law-api.js", () => ({
   getEnglishLawDetail: vi.fn(),
   searchAttachedForms: vi.fn(),
   getAttachedForm: vi.fn(),
+  getAdminRuleAttachedForm: vi.fn(),
   searchLawAbbreviations: vi.fn(),
   getLawArticleSub: vi.fn(),
   searchAILegalTerms: vi.fn(),
@@ -36,6 +37,7 @@ import {
   getEnglishLawDetail,
   searchAttachedForms,
   getAttachedForm,
+  getAdminRuleAttachedForm,
   searchLawAbbreviations,
   getLawArticleSub,
   searchAILegalTerms,
@@ -125,6 +127,69 @@ describe("legal_research 스킬", () => {
     const b = await handler({ action: "get_attached_form", law_id: 1 } as any);
     expect(b.isError).toBe(true);
     expect(getAttachedForm).not.toHaveBeenCalled();
+  });
+
+  // -- get_admin_rule_attached_form --
+
+  it("get_admin_rule_attached_form_본문반환", async () => {
+    vi.mocked(getAdminRuleAttachedForm).mockResolvedValue({
+      formNumber: "0002",
+      branch: "00",
+      kind: "별표",
+      title: "제재양정기준",
+      content: "양정 본문",
+      fileLink: "https://www.law.go.kr/LSW/flDownload.do?flSeq=1",
+      pdfLink: "https://www.law.go.kr/LSW/flDownload.do?flSeq=2",
+      source: "xml",
+    });
+    const result = await handler({ action: "get_admin_rule_attached_form", admrul_id: 2200000106255, form_number: "2" });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain("양정 본문");
+    expect(result.content[0].text).toContain("제재양정기준");
+    expect(getAdminRuleAttachedForm).toHaveBeenCalledWith(MOCK_OC, 2200000106255, "2", "00", "별표");
+  });
+
+  it("get_admin_rule_attached_form_PDF추출_출처표시", async () => {
+    vi.mocked(getAdminRuleAttachedForm).mockResolvedValue({
+      formNumber: "0001", branch: "00", kind: "별표", title: "t", content: "pdf 본문",
+      fileLink: "", pdfLink: "https://www.law.go.kr/x", source: "pdf",
+    });
+    const result = await handler({ action: "get_admin_rule_attached_form", admrul_id: 1, form_number: "1" });
+    expect(result.content[0].text).toContain("PDF");
+  });
+
+  it("get_admin_rule_attached_form_본문없음_링크안내", async () => {
+    vi.mocked(getAdminRuleAttachedForm).mockResolvedValue({
+      formNumber: "0001", branch: "00", kind: "별표", title: "t", content: "",
+      fileLink: "https://www.law.go.kr/hwp", pdfLink: "https://www.law.go.kr/pdf", source: "none",
+    });
+    const result = await handler({ action: "get_admin_rule_attached_form", admrul_id: 1, form_number: "1" });
+    expect(result.content[0].text).toContain("https://www.law.go.kr/pdf");
+  });
+
+  it("get_admin_rule_attached_form_없는번호_안내", async () => {
+    vi.mocked(getAdminRuleAttachedForm).mockResolvedValue(null);
+    const result = await handler({ action: "get_admin_rule_attached_form", admrul_id: 1, form_number: "9" });
+    expect(result.content[0].text).toContain("별표 9");
+  });
+
+  it("get_admin_rule_attached_form_필수값누락_에러", async () => {
+    const a = await handler({ action: "get_admin_rule_attached_form", form_number: "1" } as any);
+    expect(a.isError).toBe(true);
+    const b = await handler({ action: "get_admin_rule_attached_form", admrul_id: 1 } as any);
+    expect(b.isError).toBe(true);
+    expect(getAdminRuleAttachedForm).not.toHaveBeenCalled();
+  });
+
+  it("get_admin_rule_detail_별표목록_호출법안내", async () => {
+    vi.mocked(getAdminRuleDetail).mockResolvedValue({
+      id: 7, ruleName: "r", ruleType: "고시", issuanceDate: "", issuanceNumber: "",
+      departmentName: "", amendmentType: "", content: "제1조",
+      annexes: [{ formNumber: "0001", branch: "00", kind: "별표", title: "중대성 판단기준" }],
+    });
+    const result = await handler({ action: "get_admin_rule_detail", admrul_id: 7 });
+    expect(result.content[0].text).toContain("중대성 판단기준");
+    expect(result.content[0].text).toContain("get_admin_rule_attached_form admrul_id=7 form_number=1");
   });
 
   // -- get_law_detail --

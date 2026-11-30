@@ -6,6 +6,8 @@ summary: 법제처·미국 판례 표시 결함 5건 수정(00d6f38) — 자치�
 
 ## Session Digest
 
+2026-12-01: 행정규칙 별표 본문 조회 추가(브랜치 `feat/admrule-attached-form`). `legal_research` 에 `get_admin_rule_attached_form`(admrul_id+form_number) 신설, `get_admin_rule_detail` 이 별표 목록·호출 인자 표시. API `별표내용`이 비면 `별표서식PDF파일링크` PDF 를 `unpdf` 로 텍스트 추출. 법제처 가이드상 admrul 본문에 별표내용 필드 존재 — **라이브 응답 형상은 미확인**(작업공간에서 law.go.kr 차단). `<별표><별표단위>` 와 래퍼 없는 `<별표>` 둘 다 파싱.
+
 2026-11-04: 법제처·미국 판례 표시 결함 5건 수정(00d6f38). 6자리 자치법규 조문번호를 조·가지번호로 풀고, 공정위 피심정보 중첩 요소를 펴고, CourtListener v4 opinion ID 를 `opinions[0].id` 에서 읽고, 국세법령정보시스템 출처 판례에 상세 미제공을 안내하고, 신구법 상세 필수 인자 설명을 `oldnew_id` 로 고쳤다.
 
 이전 세션(10-19): 열린 일 `kpd-de-search-ignores-query`(10-15 실측) 처리. OpenLegalData `/cases/?search=` 는 검색어를 무시해 무엇을 넣어도 425,130건, `court=bgh` 는 400 이었다. 본문 검색 `/cases/search/?text=` 로 바꾸고 court 코드(연방법원 7곳 대소문자 정규화)·`court_level`(스킬)/`court_level_of_appeal`(REST) 심급 필터, 날짜 `start_date`/`end_date` 로 교체. 검색 결과 타입을 상세 타입과 분리.
@@ -27,6 +29,7 @@ summary: 법제처·미국 판례 표시 결함 5건 수정(00d6f38) — 자치�
 
 ## Watch Out
 
+- 행정규칙 별표: 첫 라이브 호출(예: 과징금 부과기준 고시 2100000284968 별표 1)에서 source 가 xml 인지 pdf 인지 확인할 것. 둘 다 아니면 응답 형상이 가정과 다른 것 — 라이브 curl 로 확인 후 `adminRuleAnnexUnits` 수정
 - 자치법규 조문번호는 XML 파서가 앞 0을 지우므로 `padStart(6)` 뒤에 나눈다. 운영 표본 자치법규 30건(가지조문 160·장 제목 98·이상값 0)과 공정위 상세 4건(`[object Object]` 없음)으로 확인했다
 - OpenLegalData 검색 결과엔 사건번호·ECLI 가 없다 — 상세(`get_de_case_detail`)에서만 나온다
 - OpenLegalData 는 모르는 파라미터를 조용히 무시한다(`date_after` 등) — 바꿀 땐 count 변화를 라이브로 잴 것(memory `openlegaldata-search-endpoint`)
